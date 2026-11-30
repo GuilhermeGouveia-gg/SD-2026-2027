@@ -1,15 +1,59 @@
 # Testes do Sprint E2-03
 
-## Testes automáticos
+## Instalação e execução dos testes automáticos
 
-No ambiente com Maven e rede/dependências disponíveis:
+É necessário JDK 17+ e Maven 3.8+. Maven descarrega automaticamente as
+dependências declaradas no `pom.xml`, incluindo Java-WebSocket e as respetivas
+dependências transitivas (como SLF4J). Não é preciso construir o classpath à
+mão nem instalar SLF4J separadamente.
+
+Instalação do Maven, caso ainda não esteja instalado:
 
 ```bash
-cd Sprints/E2-03/tpf-lider
-mvn test
-mvn test-compile
-java -cp target/test-classes:target/classes:$HOME/.m2/repository/org/java-websocket/Java-WebSocket/1.5.7/Java-WebSocket-1.5.7.jar tpf.Sprint03Tests
-java -cp target/test-classes:target/classes:$HOME/.m2/repository/org/java-websocket/Java-WebSocket/1.5.7/Java-WebSocket-1.5.7.jar tpf.ArquivoTests
+# Ubuntu/Debian
+sudo apt update && sudo apt install maven
+
+# macOS com Homebrew
+brew install maven
+
+# Windows com winget
+winget install Apache.Maven
+```
+
+Confirma a instalação com `mvn -version`. A primeira execução precisa de
+acesso à internet para obter dependências; as execuções seguintes usam o
+cache local do Maven.
+
+Linux/macOS, a partir de `Sprints/E2-03/tpf-lider`:
+
+```bash
+./testar.sh
+```
+
+Se o sistema operativo impedir os testes de permissões da chave:
+
+```bash
+SEM_ACL=true ./testar.sh
+```
+
+Windows PowerShell, a partir de `Sprints/E2-03/tpf-lider`:
+
+```powershell
+.\testar.ps1
+.\testar.ps1 -SemAcl
+```
+
+Os scripts compilam o código e pedem ao Maven o classpath com todas as
+dependências. Em seguida executam `ArquivoTests`, que também invoca
+`Sprint03Tests`; não é necessário correr os dois manualmente.
+
+Para executar só os testes de lógica Sprint 03:
+
+```bash
+mvn --no-transfer-progress test-compile dependency:build-classpath \
+  -Dmdep.outputFile=target/test-classpath.txt
+java -cp "target/test-classes:target/classes:$(cat target/test-classpath.txt)" \
+  tpf.Sprint03Tests
 ```
 
 O runner automático verifica:

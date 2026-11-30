@@ -27,8 +27,14 @@ public final class ReplicaService implements AutoCloseable {
     private final ScheduledExecutorService agenda = Executors.newSingleThreadScheduledExecutor();
     private volatile long usados;
     private volatile WebSocket ligacao;
+    private volatile ScheduledFuture<?> tarefaHeartbeat;
+    private volatile WebSocket socketHeartbeat;
     private volatile boolean fechar;
-    private int backoffMs = 1000;
+    private volatile int backoffMs = 1000;
+    private final java.util.concurrent.atomic.AtomicBoolean religacaoAgendada =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicLong tentativaAtual =
+            new java.util.concurrent.atomic.AtomicLong(0);
 
     private ReplicaService(String id, URI uri, long quota, String token) throws Exception {
         this.id = id;
@@ -65,42 +71,74 @@ public final class ReplicaService implements AutoCloseable {
 
     private void ligar() {
         if (fechar) return;
-        HttpClient.newHttpClient().newWebSocketBuilder().buildAsync(uri, new WebSocket.Listener() {
-            @Override
-            public void onOpen(WebSocket socket) {
-                ligacao = socket;
-                backoffMs = 1000;
-                if (token == null) socket.sendText("OLA;" + id, true);
-                else {
-                    String publica = Base64.getEncoder().encodeToString(chaves.getPublic().getEncoded());
-                    socket.sendText("OLA;" + id + ";" + publica + ";" + token, true);
-                }
-                agenda.scheduleAtFixedRate(() -> publicar(
-                        "HB;" + id + ";" + usados + ";" + quota),
-                        2000, 2000, TimeUnit.MILLISECONDS);
-                socket.request(1);
-            }
 
-            @Override
-            public CompletionStage<?> onText(WebSocket socket, CharSequence dados, boolean ultimo) {
-                processar(socket, dados.toString());
-                socket.request(1);
-                return null;
-            }
+        // Cada ligação recebe um identificador. Callbacks atrasados de tentativas
+        // anteriores deixam assim de poder agendar novas religações.
+        long tentativa = tentativaAtual.incrementAndGet();
+        religacaoAgendada.set(false);
 
-            @Override
-            public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
-                ligacao = null;
-                evento("DESLIGADO " + statusCode + " " + reason);
-                religar();
-                return null;
-            }
+        CompletableFuture<WebSocket> futuro = HttpClient.newHttpClient()
+                .newWebSocketBuilder()
+                .buildAsync(uri, new WebSocket.Listener() {
+                    private final StringBuilder mensagemRecebida = new StringBuilder();
 
-            @Override
-            public void onError(WebSocket socket, Throwable error) {
-                ligacao = null;
-                evento("ERRO " + error.getMessage());
-                religar();
+                    @Override
+                    public void onOpen(WebSocket socket) {
+                        if (fechar || tentativaAtual.get() != tentativa) {
+                            socket.sendClose(1001, "tentativa substituida");
+                            return;
+                        }
+
+                        ligacao = socket;
+                        backoffMs = 1000;
+                        if (token == null) socket.sendText("OLA;" + id, true);
+                        else {
+                            String publica = Base64.getEncoder().encodeToString(chaves.getPublic().getEncoded());
+                            socket.sendText("OLA;" + id + ";" + publica + ";" + token, true);
+                        }
+                        iniciarHeartbeat(socket, tentativa);
+                        socket.request(1);
+                    }
+
+                    @Override
+                    public CompletionStage<?> onText(WebSocket socket, CharSequence dados, boolean ultimo) {
+                        mensagemRecebida.append(dados);
+                        if (ultimo) {
+                            String mensagem = mensagemRecebida.toString();
+                            mensagemRecebida.setLength(0);
+                            processar(socket, mensagem);
+                        }
+                        socket.request(1);
+                        return null;
+                    }
+
+                    @Override
+                    public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
+                        cancelarHeartbeat(socket);
+                        if (tentativaAtual.get() == tentativa) {
+                            if (ligacao == socket) ligacao = null;
+                            agendarReligacao(tentativa,
+                                    "DESLIGADO " + statusCode + " " + reason);
+                        }
+                        return null;
+                    }
+
+                    @Override
+                    public void onError(WebSocket socket, Throwable error) {
+                        cancelarHeartbeat(socket);
+                        if (tentativaAtual.get() == tentativa) {
+                            if (ligacao == socket) ligacao = null;
+                            agendarReligacao(tentativa,
+                                    "ERRO " + (error == null ? "erro desconhecido" : error.getMessage()));
+                        }
+                    }
+                });
+
+        // buildAsync também pode falhar antes de o WebSocket chegar a abrir.
+        // Encaminhamos essa falha para o mesmo mecanismo idempotente dos callbacks.
+        futuro.whenComplete((socket, erro) -> {
+            if (erro != null) {
+                agendarReligacao(tentativa, "ERRO " + erro.getMessage());
             }
         });
     }
@@ -174,18 +212,54 @@ public final class ReplicaService implements AutoCloseable {
         socket.sendText("PUB;tpf-lider;ACK;" + id + ";" + chunkId + ";" + chunkId, true);
     }
 
-    private void publicar(String mensagem) {
-        WebSocket socket = ligacao;
-        if (socket != null && socket.isOutputClosed() == false) {
-            socket.sendText("PUB;tpf-lider;" + mensagem, true);
+    /** Mantém uma única tarefa de heartbeat, associada ao socket que a criou. */
+    private synchronized void iniciarHeartbeat(WebSocket socket, long tentativa) {
+        cancelarHeartbeatAtual();
+        socketHeartbeat = socket;
+        tarefaHeartbeat = agenda.scheduleAtFixedRate(() -> {
+            if (fechar || tentativaAtual.get() != tentativa
+                    || ligacao != socket || socket.isOutputClosed()) {
+                return;
+            }
+            socket.sendText("PUB;tpf-lider;HB;" + id + ";" + usados + ";" + quota, true);
+        }, 2000, 2000, TimeUnit.MILLISECONDS);
+    }
+
+    /** Um callback antigo só pode cancelar a tarefa do seu próprio socket. */
+    private synchronized void cancelarHeartbeat(WebSocket socket) {
+        if (socketHeartbeat == socket) {
+            cancelarHeartbeatAtual();
         }
     }
 
-    private void religar() {
-        if (fechar) return;
-        evento("RELIGAR " + backoffMs);
-        agenda.schedule(this::ligar, backoffMs, TimeUnit.MILLISECONDS);
+    private void cancelarHeartbeatAtual() {
+        ScheduledFuture<?> tarefa = tarefaHeartbeat;
+        tarefaHeartbeat = null;
+        socketHeartbeat = null;
+        if (tarefa != null) tarefa.cancel(false);
+    }
+
+    private void agendarReligacao(long tentativa, String detalhe) {
+        if (fechar || tentativaAtual.get() != tentativa) return;
+
+        // Só o primeiro callback desta tentativa ganha o direito de agendar.
+        if (!religacaoAgendada.compareAndSet(false, true)) return;
+
+        evento(detalhe);
+        int espera = backoffMs;
+        evento("RELIGAR " + espera);
         backoffMs = Math.min(backoffMs * 2, 30000);
+
+        try {
+            // O sinalizador só é limpo no início da tentativa seguinte, dentro de ligar().
+            agenda.schedule(() -> {
+                if (!fechar) ligar();
+            }, espera, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            // Pode acontecer se close() encerrar a agenda entre a verificação e o schedule.
+            religacaoAgendada.set(false);
+            if (!fechar) evento("ERRO ao agendar religacao: " + e.getMessage());
+        }
     }
 
     private void evento(String detalhe) {
@@ -250,6 +324,7 @@ public final class ReplicaService implements AutoCloseable {
     @Override
     public void close() {
         fechar = true;
+        cancelarHeartbeatAtual();
         agenda.shutdownNow();
         WebSocket socket = ligacao;
         if (socket != null) socket.sendClose(1001, "encerrada");

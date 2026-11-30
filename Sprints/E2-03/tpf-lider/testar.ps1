@@ -6,22 +6,19 @@ $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     if ($Jdk) {
-        $javac = Join-Path $Jdk 'bin\javac.exe'
-        $java = Join-Path $Jdk 'bin\java.exe'
-    } else {
-        $javac = (Get-Command javac -ErrorAction Stop).Source
-        $java = (Get-Command java -ErrorAction Stop).Source
+        $env:JAVA_HOME = $Jdk
+        $env:PATH = "$(Join-Path $Jdk 'bin');$env:PATH"
     }
-    New-Item -ItemType Directory -Path target\test-classes,target\test-data -Force | Out-Null
-    # Testar o núcleo sem contactar Discord nem resolver dependências Maven.
-    $sources = @(Get-ChildItem src\main\java -Recurse -Filter *.java |
-        Where-Object Name -ne 'LeaderBot.java' | ForEach-Object FullName)
-    $sources += @(Get-ChildItem src\test\java -Recurse -Filter *.java | ForEach-Object FullName)
-    & $javac --release 17 -encoding UTF-8 -d target\test-classes @sources
-    if ($LASTEXITCODE -ne 0) { throw 'A compilação dos testes falhou.' }
+    $maven = (Get-Command mvn -ErrorAction Stop).Source
+    & $maven --no-transfer-progress test-compile dependency:build-classpath `
+        '-Dmdep.outputFile=target/test-classpath.txt'
+    if ($LASTEXITCODE -ne 0) { throw 'Maven não compilou o projeto ou não resolveu as dependências.' }
+
+    New-Item -ItemType Directory -Path target\test-data -Force | Out-Null
+    $classpath = "target\test-classes;target\classes;" +
+        (Get-Content target\test-classpath.txt -Raw).Trim()
     $options = @("-Djava.io.tmpdir=$((Resolve-Path target\test-data).Path)")
-    # Esta opção só existe no runner de testes; não altera o arranque do LeaderBot.
     if ($SemAcl) { $options += '-Dtpf.tests.semAcl=true' }
-    & $java @options -cp target\test-classes tpf.ArquivoTests
+    & java @options -cp $classpath tpf.ArquivoTests
     if ($LASTEXITCODE -ne 0) { throw 'Os testes falharam.' }
 } finally { Pop-Location }
