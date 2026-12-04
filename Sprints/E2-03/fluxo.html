@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fluxo de dados — Sprint E2-03</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #10141d;
+      --panel: #191f2b;
+      --panel-2: #202838;
+      --line: #39465d;
+      --text: #edf2fb;
+      --muted: #aab6c9;
+      --blue: #79b8ff;
+      --green: #63d6a5;
+      --purple: #c4a4ff;
+      --orange: #ffc078;
+      --red: #ff8e8e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 15% 0%, #1b2940 0, var(--bg) 46rem);
+      color: var(--text);
+      font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    header, main { width: min(1180px, calc(100% - 32px)); margin: auto; }
+    header { padding: 38px 0 20px; }
+    h1 { margin: 0 0 6px; font-size: clamp(1.7rem, 4vw, 2.5rem); }
+    h2 { margin: 0 0 12px; font-size: 1.15rem; }
+    p { margin: 0 0 12px; color: var(--muted); }
+    code {
+      color: #d7e8ff;
+      background: #101723;
+      border: 1px solid #2a3547;
+      border-radius: 5px;
+      padding: 1px 5px;
+      overflow-wrap: anywhere;
+    }
+    .toolbar, .tabs, .step-controls, .legend {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    button {
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font: inherit;
+    }
+    button:hover, button:focus-visible { border-color: var(--blue); outline: none; }
+    button[aria-pressed="true"], button.active {
+      border-color: var(--blue);
+      background: #203854;
+      color: white;
+    }
+    main { padding-bottom: 48px; }
+    .panel {
+      background: color-mix(in srgb, var(--panel) 94%, transparent);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px;
+      margin: 12px 0;
+      box-shadow: 0 12px 30px #0002;
+    }
+    .tabs { margin: 12px 0; }
+    .flow-heading {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .stage-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .diagram {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 25px 22px;
+      align-items: stretch;
+      margin: 22px 0;
+    }
+    .node {
+      position: relative;
+      min-height: 76px;
+      text-align: left;
+      padding: 12px;
+      border-color: var(--node-color, var(--line));
+      background: #161d28;
+      transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease;
+    }
+    .node:not(:last-child)::after {
+      content: "→";
+      position: absolute;
+      left: calc(100% + 6px);
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      font-size: 1.25rem;
+      pointer-events: none;
+    }
+    .node.current {
+      transform: translateY(-3px);
+      box-shadow: 0 0 0 2px var(--node-color, var(--blue)), 0 8px 25px #0005;
+    }
+    .node.passed { opacity: .73; }
+    .node-name { display: block; font-weight: 700; }
+    .node-caption { display: block; color: var(--muted); font-size: .82rem; margin-top: 3px; }
+    .node small { display: inline-block; color: var(--node-color, var(--blue)); margin-top: 6px; }
+    .step-controls { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 14px; }
+    .step-controls .buttons { display: flex; gap: 8px; }
+    .step-detail {
+      border-left: 3px solid var(--blue);
+      background: #121925;
+      padding: 12px 14px;
+      border-radius: 4px 9px 9px 4px;
+      min-height: 72px;
+    }
+    .step-detail p:last-child { margin-bottom: 0; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .class-list { display: flex; flex-wrap: wrap; gap: 7px; }
+    .class-chip { font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .class-card {
+      padding: 11px 12px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #151b26;
+      min-height: 95px;
+    }
+    .class-card strong { display: block; margin-bottom: 4px; }
+    .class-card span { display: block; color: var(--muted); font-size: .88rem; }
+    .class-card[hidden] { display: none; }
+    .note { border-left: 3px solid var(--orange); padding-left: 12px; }
+    .tag { color: var(--muted); font-size: .84rem; }
+    .legend span::before {
+      content: "";
+      display: inline-block;
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--c); margin-right: 6px;
+    }
+    @media (max-width: 700px) {
+      .two-col { grid-template-columns: 1fr; }
+      .node:not(:last-child)::after { content: "↓"; left: 50%; top: calc(100% + 2px); }
+      .diagram { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 18px 14px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="tag">Mapa interativo das classes · Sprint E2-03</div>
+    <h1>Como os dados atravessam o sistema</h1>
+    <p>Escolhe um fluxo, avança as etapas e seleciona qualquer classe para ver a sua responsabilidade.</p>
+    <div class="legend" aria-label="Legenda">
+      <span style="--c:var(--blue)">líder</span>
+      <span style="--c:var(--green)">réplica</span>
+      <span style="--c:var(--purple)">persistência e catálogo</span>
+      <span style="--c:var(--orange)">mensagem/evento</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="flow-title">
+      <div class="flow-heading">
+        <div>
+          <h2 id="flow-title">Fluxos</h2>
+          <p id="flow-summary"></p>
+        </div>
+        <div class="stage-count" id="stage-count" aria-live="polite"></div>
+      </div>
+      <nav class="tabs" id="flow-tabs" aria-label="Selecionar fluxo"></nav>
+      <div class="diagram" id="diagram" aria-label="Etapas do fluxo"></div>
+      <div class="step-controls">
+        <div class="step-detail" id="step-detail" aria-live="polite"></div>
+        <div class="buttons">
+          <button id="previous" type="button">← Anterior</button>
+          <button id="next" type="button">Seguinte →</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="two-col">
+      <div class="panel">
+        <h2>Classes por fluxo</h2>
+        <p>Seleciona uma classe para destacar o seu papel e as etapas em que participa.</p>
+        <div class="class-list" id="class-list"></div>
+      </div>
+      <div class="panel">
+        <h2 id="class-title">Detalhe da classe</h2>
+        <p id="class-description">Clica numa classe no diagrama ou na lista.</p>
+        <div class="tag" id="class-path"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>O que circula — e o que não circula</h2>
+      <p><strong>Do líder para as réplicas:</strong> o chunk cifrado, identificado pelo seu SHA-256, e o cabeçalho necessário para o armazenar. O envio é <code>STORE;&lt;chunkId&gt;;&lt;hdrB64&gt;;&lt;binB64&gt;</code>.</p>
+      <p><strong>Das réplicas para o líder:</strong> heartbeats, inventário e ACKs através de <code>tpf-lider</code>. O Hub associa cada mensagem ao ID autenticado da ligação.</p>
+      <p class="note"><strong>Não é enviado às réplicas:</strong> texto em claro, master key ou catálogo do líder. A resposta imediata ao comando de escrita confirma o registo local; a durabilidade remota depende dos ACKs posteriores.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Utilitário fora do fluxo normal</h2>
+      <p><button class="class-chip" type="button" data-class="InspecionarChunk">InspecionarChunk</button>
+        lê um chunk local offline com a master key do líder. Não participa na comunicação com réplicas nem no processamento normal das mensagens.</p>
+    </section>
+  </main>
+
+  <script>
+    const classes = {
+      LeaderBot: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/LeaderBot.java",
+        description: "Entrada do bot Discord. Recebe comandos e mensagens, inicia os serviços e encaminha os registos para LocalArchive."
+      },
+      Wire: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/Wire.java",
+        description: "Parâmetros do protocolo e dos temporizadores: R, W_MIN, porta, períodos de heartbeat, timeouts e margem."
+      },
+      Registo: {
+        group: "Dados",
+        path: "tpf-lider/src/main/java/tpf/Registo.java",
+        description: "Representa uma mensagem persistida com LSN, instante, autor, canal e texto."
+      },
+      LocalArchive: {
+        group: "Dados",
+        path: "tpf-lider/src/main/java/tpf/LocalArchive.java",
+        description: "Persiste registos localmente, agrupa-os, sela chunks e notifica o coordenador quando um chunk fica pronto."
+      },
+      Chunk: {
+        group: "Dados",
+        path: "tpf-lider/src/main/java/tpf/Chunk.java",
+        description: "Serializa e lê uma coleção imutável de registos, acrescentando e validando padding."
+      },
+      ChunkCrypto: {
+        group: "Dados",
+        path: "tpf-lider/src/main/java/tpf/ChunkCrypto.java",
+        description: "Deriva a chave de cifragem, cifra com AES-GCM e calcula o ID SHA-256 dos bytes cifrados."
+      },
+      MasterKey: {
+        group: "Dados",
+        path: "tpf-lider/src/main/java/tpf/MasterKey.java",
+        description: "Cria, carrega e protege a chave mestra, que permanece apenas na máquina do líder."
+      },
+      ReplicationCoordinator: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/ReplicationCoordinator.java",
+        description: "Coordena as rondas de replicação: reserva destinos, publica STORE, controla timeouts e processa ACKs."
+      },
+      ReplicaRegistry: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/ReplicaRegistry.java",
+        description: "Mantém o estado e a capacidade das réplicas; escolhe e reserva espaço numa secção sincronizada."
+      },
+      ReplicaInfo: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/ReplicaInfo.java",
+        description: "Estado partilhado de uma réplica: quota, bytes usados/reservados e último heartbeat."
+      },
+      HeartbeatMonitor: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/HeartbeatMonitor.java",
+        description: "Atualiza o estado da réplica segundo a idade do último heartbeat."
+      },
+      ReplicaEstado: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/ReplicaEstado.java",
+        description: "Enumeração dos estados VIVA, SUSPEITA e MORTA."
+      },
+      Placement: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/Placement.java",
+        description: "Escolhe candidatos deterministicamente por rendezvous hashing ponderado pelo espaço livre e por α."
+      },
+      Catalog: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/Catalog.java",
+        description: "Guarda as cópias confirmadas e os estados SELADO/DURAVEL; persiste catalogo.txt atomicamente."
+      },
+      EntradaCatalogo: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/EntradaCatalogo.java",
+        description: "Metadados de um chunk no catálogo: intervalo de LSN, tamanho, réplicas e estado."
+      },
+      EstadoCatalogo: {
+        group: "Líder",
+        path: "tpf-lider/src/main/java/tpf/EstadoCatalogo.java",
+        description: "Estados do chunk no catálogo: SELADO ou DURAVEL."
+      },
+      InspecionarChunk: {
+        group: "Utilitário",
+        path: "tpf-lider/src/main/java/tpf/InspecionarChunk.java",
+        description: "Ferramenta de inspeção offline. Abre um chunk local com a master key; não faz parte do fluxo de runtime."
+      },
+      PubSubHub: {
+        group: "Hub",
+        path: "tpf-lider/src/main/java/tpf/PubSubHub.java",
+        description: "Servidor WebSocket que autentica réplicas, gere subscrições e encaminha STORE e mensagens publicadas."
+      },
+      ReplicaService: {
+        group: "Réplica",
+        path: "tpf-replica/src/main/java/tpf/ReplicaService.java",
+        description: "Cliente da réplica: autentica, envia heartbeat/inventário, valida STORE, grava ficheiros e só depois envia ACK."
+      }
+    };
+
+    const flows = {
+      auth: {
+        title: "Registo e autenticação",
+        summary: "Estabelece a identidade da réplica antes de permitir subscrições ou publicações.",
+        stages: [
+          { title: "Gerar token", caption: "comando Discord", color: "blue", classes: ["LeaderBot", "PubSubHub", "Wire"], message: "O administrador pede /replica-token. O Hub gera um token temporário de uso único; o bot devolve-o de forma efémera." },
+          { title: "Preparar identidade", caption: "chaves Ed25519", color: "green", classes: ["ReplicaService"], message: "A réplica cria ou carrega a chave privada PKCS#8 e a pública X.509 na sua pasta de dados." },
+          { title: "Enviar OLA", caption: "id + chave + token", color: "orange", classes: ["ReplicaService", "PubSubHub"], message: "No primeiro registo envia OLA;<id>;<chavePublicaB64>;<token>. Uma ligação já registada envia apenas OLA;<id>." },
+          { title: "Desafiar", caption: "nonce aleatório", color: "orange", classes: ["PubSubHub"], message: "O Hub guarda o estado da ligação como DESAFIADA e envia um nonce novo de 32 bytes." },
+          { title: "Assinar a prova", caption: "Ed25519", color: "green", classes: ["ReplicaService"], message: "A réplica assina em UTF-8 o texto tpf-registo|<id>|<nonceB64> com a sua chave privada." },
+          { title: "Validar e registar", caption: "PROVA válida", color: "blue", classes: ["PubSubHub"], message: "O Hub verifica assinatura, id e token. Só depois de PROVA válida consome o token e persiste id;chave em replicas.txt." },
+          { title: "Abrir tópicos", caption: "SUB permitido", color: "green", classes: ["ReplicaService", "PubSubHub"], message: "A réplica subscreve tpf-r-<o seu id> e tpf-ctl. Só pode publicar no tópico tpf-lider." }
+        ]
+      },
+      write: {
+        title: "Escrita e replicação de um chunk",
+        summary: "O registo é persistido localmente, selado/cifrado e depois colocado em réplicas.",
+        stages: [
+          { title: "Receber mensagem", caption: "Discord", color: "blue", classes: ["LeaderBot", "Registo"], message: "LeaderBot recebe /registar ou uma mensagem do canal configurado e cria os dados do registo com LSN." },
+          { title: "Persistir e agrupar", caption: "log + buffer", color: "purple", classes: ["LocalArchive", "Registo", "Wire"], message: "LocalArchive acrescenta o registo ao log local e ao chunk aberto. Limite de tamanho ou temporizador dispara a selagem." },
+          { title: "Serializar", caption: "binário + padding", color: "purple", classes: ["Chunk", "Registo", "Wire"], message: "Chunk converte os registos para o formato binário versionado e acrescenta padding." },
+          { title: "Cifrar e selar", caption: "AES-GCM + SHA-256", color: "purple", classes: ["ChunkCrypto", "MasterKey", "LocalArchive"], message: "ChunkCrypto usa a master key apenas no líder, cifra o plaintext e calcula o chunkId. LocalArchive grava .bin e .hdr atomicamente." },
+          { title: "Adicionar SELADO", caption: "catálogo inicial", color: "purple", classes: ["LocalArchive", "ReplicationCoordinator", "Catalog", "EntradaCatalogo", "EstadoCatalogo"], message: "O callback de chunk selado entrega id, intervalo LSN e tamanho ao coordenador. Catalog cria a entrada SELADO." },
+          { title: "Escolher e reservar", caption: "Rendezvous", color: "blue", classes: ["ReplicationCoordinator", "ReplicaRegistry", "ReplicaInfo", "Placement", "Wire"], message: "ReplicaRegistry e Placement calculam destinos com espaço suficiente, excluem IDs já tentados e reservam espaço de forma sincronizada." },
+          { title: "Encaminhar STORE", caption: "tpf-r-<id>", color: "orange", classes: ["ReplicationCoordinator", "PubSubHub"], message: "O coordenador lê .bin/.hdr cifrados e publica STORE no tópico específico de cada réplica escolhida. O Hub encaminha apenas aos subscritores desse tópico." },
+          { title: "Verificar e gravar", caption: "bytes cifrados", color: "green", classes: ["ReplicaService"], message: "ReplicaService verifica quota e SHA-256, grava .bin e .hdr com ATOMIC_MOVE e atualiza o espaço usado." },
+          { title: "Devolver ACK", caption: "após persistência", color: "orange", classes: ["ReplicaService", "PubSubHub"], message: "Só depois da gravação completa a réplica envia ACK pelo tópico tpf-lider. O Hub associa a mensagem ao id autenticado da ligação." },
+          { title: "Validar e confirmar", caption: "quórum de durabilidade", color: "blue", classes: ["PubSubHub", "ReplicationCoordinator", "ReplicaRegistry", "Catalog", "EntradaCatalogo", "EstadoCatalogo", "Wire"], message: "O coordenador valida hash, réplica autenticada e STORE pendente; confirma a reserva e atualiza o catálogo. Com R=3 e W_MIN=2, dois ACK válidos tornam o chunk DURAVEL." }
+        ]
+      },
+      health: {
+        title: "Heartbeats, inventário e estado",
+        summary: "O líder observa a disponibilidade e capacidade reportadas pelas réplicas.",
+        stages: [
+          { title: "Agendar heartbeat", caption: "período configurado", color: "green", classes: ["ReplicaService", "Wire"], message: "ReplicaService publica periodicamente HB com id, usados e quota." },
+          { title: "Encaminhar PUB", caption: "tpf-lider", color: "orange", classes: ["ReplicaService", "PubSubHub", "LeaderBot"], message: "A réplica envia PUB;tpf-lider;HB;... e o Hub entrega o conteúdo ao líder acompanhado do id autenticado." },
+          { title: "Atualizar capacidade", caption: "usados/quota", color: "blue", classes: ["LeaderBot", "ReplicaRegistry", "ReplicaInfo", "HeartbeatMonitor"], message: "O handler do líder passa os valores para ReplicaRegistry; ReplicaInfo guarda-os e HeartbeatMonitor marca a réplica VIVA." },
+          { title: "Detetar ausência", caption: "limites de tempo", color: "blue", classes: ["HeartbeatMonitor", "ReplicaEstado", "Wire", "ReplicaRegistry"], message: "Sem heartbeat, o monitor transita VIVA → SUSPEITA → MORTA segundo SUSPEITA_MS e MORTA_MS." },
+          { title: "Consultar estado", caption: "/estado", color: "blue", classes: ["LeaderBot", "ReplicaRegistry", "Catalog", "EstadoCatalogo"], message: "O comando /estado reúne estado e ocupação das réplicas e totais de chunks SELADO, DURAVEL e subreplicados." },
+          { title: "Reconectar e inventariar", caption: "backoff", color: "green", classes: ["ReplicaService", "PubSubHub"], message: "Ao perder ligação, a réplica tenta novamente com backoff exponencial até 30 s. Depois de autenticar, envia INVENTARIO com os IDs dos .bin locais." }
+        ]
+      }
+    };
+
+    const tabs = document.getElementById("flow-tabs");
+    const diagram = document.getElementById("diagram");
+    const detail = document.getElementById("step-detail");
+    const classList = document.getElementById("class-list");
+    const colorByName = { blue: "var(--blue)", green: "var(--green)", purple: "var(--purple)", orange: "var(--orange)" };
+    let activeFlow = "write";
+    let activeStep = 0;
+    let activeClass = "";
+
+    function renderTabs() {
+      for (const [id, flow] of Object.entries(flows)) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = flow.title;
+        button.setAttribute("aria-pressed", String(id === activeFlow));
+        button.addEventListener("click", () => {
+          activeFlow = id;
+          activeStep = 0;
+          activeClass = "";
+          render();
+        });
+        tabs.append(button);
+      }
+    }
+
+    function selectClass(name) {
+      activeClass = name;
+      const item = classes[name];
+      document.getElementById("class-title").textContent = item ? item.name || name : "Detalhe da classe";
+      document.getElementById("class-description").textContent = item
+        ? item.description
+        : "Clica numa classe no diagrama ou na lista.";
+      document.getElementById("class-path").textContent = item ? item.path : "";
+      render();
+    }
+
+    function render() {
+      const flow = flows[activeFlow];
+      document.getElementById("flow-title").textContent = flow.title;
+      document.getElementById("flow-summary").textContent = flow.summary;
+      document.getElementById("stage-count").textContent =
+        `Etapa ${activeStep + 1} de ${flow.stages.length}`;
+      diagram.replaceChildren();
+      flow.stages.forEach((stage, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "node" +
+          (index === activeStep ? " current" : index < activeStep ? " passed" : "");
+        button.style.setProperty("--node-color", colorByName[stage.color]);
+        button.setAttribute("aria-current", index === activeStep ? "step" : "false");
+        button.innerHTML = `<span class="node-name"></span><span class="node-caption"></span><small></small>`;
+        button.querySelector(".node-name").textContent = stage.title;
+        button.querySelector(".node-caption").textContent = stage.caption;
+        button.querySelector("small").textContent = stage.classes.join(" · ");
+        button.addEventListener("click", () => { activeStep = index; render(); });
+        diagram.append(button);
+      });
+      const stage = flow.stages[activeStep];
+      detail.replaceChildren();
+      const heading = document.createElement("strong");
+      heading.textContent = stage.title;
+      const text = document.createElement("p");
+      text.textContent = stage.message;
+      const classesLine = document.createElement("div");
+      classesLine.className = "class-list";
+      stage.classes.forEach(name => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "class-chip";
+        b.textContent = name;
+        b.addEventListener("click", () => selectClass(name));
+        classesLine.append(b);
+      });
+      detail.append(heading, text, classesLine);
+      document.getElementById("previous").disabled = activeStep === 0;
+      document.getElementById("next").disabled = activeStep === flow.stages.length - 1;
+      renderClassList();
+    }
+
+    function renderClassList() {
+      const names = new Set(flows[activeFlow].stages.flatMap(stage => stage.classes));
+      classList.replaceChildren();
+      [...names].forEach(name => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "class-chip" + (activeClass === name ? " active" : "");
+        button.textContent = name;
+        button.setAttribute("aria-pressed", String(activeClass === name));
+        button.addEventListener("click", () => selectClass(name));
+        classList.append(button);
+      });
+    }
+
+    document.getElementById("previous").addEventListener("click", () => {
+      if (activeStep > 0) { activeStep--; render(); }
+    });
+    document.getElementById("next").addEventListener("click", () => {
+      if (activeStep < flows[activeFlow].stages.length - 1) { activeStep++; render(); }
+    });
+    document.querySelectorAll("[data-class]").forEach(button => {
+      button.addEventListener("click", () => selectClass(button.dataset.class));
+    });
+    renderTabs();
+    render();
+  </script>
+</body>
+</html>
